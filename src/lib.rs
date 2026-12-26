@@ -1,8 +1,34 @@
 #![allow(clippy::needless_range_loop, clippy::ptr_arg, clippy::unnecessary_cast)]
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 use serde::{Deserialize, Serialize};
 
 /// Dense matrix for linear algebra support.
+#[derive(Deserialize)]
+struct RawMatrix {
+    rows: usize,
+    cols: usize,
+    data: Vec<Vec<f64>>,
+}
+
+impl TryFrom<RawMatrix> for DenseMatrix {
+    type Error = String;
+    fn try_from(r: RawMatrix) -> Result<Self, String> {
+        if r.data.len() != r.rows || r.data.iter().any(|row| row.len() != r.cols) {
+            return Err("matrix data does not match its shape".into());
+        }
+        Ok(Self {
+            rows: r.rows,
+            cols: r.cols,
+            data: r.data,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(try_from = "RawMatrix")]
 pub struct DenseMatrix {
     pub rows: usize,
     pub cols: usize,
@@ -36,24 +62,45 @@ impl DenseMatrix {
         Self { rows, cols, data }
     }
 
+    /// Matrix product; all NaN if the shapes do not fit.
     pub fn multiply(&self, other: &DenseMatrix) -> DenseMatrix {
-        assert_eq!(self.cols, other.rows);
+        if self.cols != other.rows || !self.well_formed() || !other.well_formed() {
+            return Self::unknown(self.rows, other.cols);
+        }
         let mut result = vec![vec![0.0; other.cols]; self.rows];
         for i in 0..self.rows {
             for j in 0..other.cols {
-                let mut sum = 0.0;
-                for k in 0..self.cols {
-                    sum += self.data[i][k] * other.data[k][j];
-                }
-                result[i][j] = sum;
+                result[i][j] = (0..self.cols)
+                    .map(|k| self.data[i][k] * other.data[k][j])
+                    .sum();
             }
         }
-        DenseMatrix::from_vec(result)
+        DenseMatrix {
+            rows: self.rows,
+            cols: other.cols,
+            data: result,
+        }
+    }
+
+    fn well_formed(&self) -> bool {
+        self.data.len() == self.rows && self.data.iter().all(|r| r.len() == self.cols)
+    }
+
+    fn unknown(rows: usize, cols: usize) -> Self {
+        DenseMatrix {
+            rows,
+            cols,
+            data: vec![vec![f64::NAN; cols]; rows],
+        }
     }
 
     pub fn add(&self, other: &DenseMatrix) -> DenseMatrix {
-        assert_eq!(self.rows, other.rows);
-        assert_eq!(self.cols, other.cols);
+        if (self.rows, self.cols) != (other.rows, other.cols)
+            || !self.well_formed()
+            || !other.well_formed()
+        {
+            return Self::unknown(self.rows, self.cols);
+        }
         let data = self
             .data
             .iter()
@@ -72,47 +119,41 @@ impl DenseMatrix {
         DenseMatrix::from_vec(data)
     }
 
+    /// Sum of the diagonal; NaN if not square.
     pub fn trace(&self) -> f64 {
-        assert_eq!(self.rows, self.cols);
+        if self.rows != self.cols || !self.well_formed() {
+            return f64::NAN;
+        }
         (0..self.rows).map(|i| self.data[i][i]).sum()
     }
 
+    /// Determinant by elimination with partial pivoting; NaN if not square.
     pub fn determinant(&self) -> f64 {
-        assert!(self.rows == self.cols && self.rows <= 6);
-        let n = self.rows;
-        if n == 0 {
-            return 1.0;
+        if self.rows != self.cols || !self.well_formed() {
+            return f64::NAN;
         }
-        if n == 1 {
-            return self.data[0][0];
-        }
-        if n == 2 {
-            return self.data[0][0] * self.data[1][1] - self.data[0][1] * self.data[1][0];
-        }
-        let mut det = 0.0;
-        for j in 0..n {
-            let minor = self.minor(0, j);
-            let sign = if j % 2 == 0 { 1.0 } else { -1.0 };
-            det += sign * self.data[0][j] * minor.determinant();
+        let mut m = self.data.clone();
+        let mut det = 1.0;
+        for c in 0..self.rows {
+            let p = (c..self.rows)
+                .max_by(|&a, &b| m[a][c].abs().total_cmp(&m[b][c].abs()))
+                .unwrap_or(c);
+            if m[p][c] == 0.0 {
+                return 0.0;
+            }
+            if p != c {
+                m.swap(p, c);
+                det = -det;
+            }
+            det *= m[c][c];
+            for r in c + 1..self.rows {
+                let f = m[r][c] / m[c][c];
+                for j in c..self.rows {
+                    m[r][j] -= f * m[c][j];
+                }
+            }
         }
         det
-    }
-
-    fn minor(&self, row: usize, col: usize) -> DenseMatrix {
-        let data: Vec<Vec<f64>> = self
-            .data
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != row)
-            .map(|(_, r)| {
-                r.iter()
-                    .enumerate()
-                    .filter(|(j, _)| *j != col)
-                    .map(|(_, &v)| v)
-                    .collect()
-            })
-            .collect();
-        DenseMatrix::from_vec(data)
     }
 
     pub fn transpose(&self) -> DenseMatrix {
@@ -126,12 +167,24 @@ impl DenseMatrix {
         self.multiply(other).add(&other.multiply(self).scale(-1.0))
     }
 
+    /// Entry (i, j); NaN outside the matrix.
     pub fn get(&self, i: usize, j: usize) -> f64 {
-        self.data[i][j]
+        self.data
+            .get(i)
+            .and_then(|r| r.get(j))
+            .copied()
+            .unwrap_or(f64::NAN)
     }
 
-    pub fn set(&mut self, i: usize, j: usize, v: f64) {
-        self.data[i][j] = v;
+    /// Set entry (i, j). Returns false, changing nothing, outside the matrix.
+    pub fn set(&mut self, i: usize, j: usize, v: f64) -> bool {
+        match self.data.get_mut(i).and_then(|r| r.get_mut(j)) {
+            Some(x) => {
+                *x = v;
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -146,7 +199,28 @@ pub struct LieAlgebra {
     pub structure_constants: Vec<Vec<Vec<f64>>>,
 }
 
+/// Largest dimension that is computed with.
+pub const MAX_DIMENSION: usize = 128;
+
 impl LieAlgebra {
+    /// The structure constants have the right shape, are finite, and the
+    /// dimension is at most `MAX_DIMENSION`. Checks on anything else give
+    /// `false` or NaN.
+    pub fn well_formed(&self) -> bool {
+        let n = self.dimension;
+        n <= MAX_DIMENSION
+            && self.structure_constants.len() == n
+            && self.structure_constants.iter().all(|a| {
+                a.len() == n
+                    && a.iter()
+                        .all(|b| b.len() == n && b.iter().all(|v| v.is_finite()))
+            })
+    }
+
+    fn unknown_subspace(&self) -> Vec<Vec<f64>> {
+        vec![vec![f64::NAN; self.dimension.min(MAX_DIMENSION)]]
+    }
+
     pub fn new(name: &str, basis: Vec<String>, structure_constants: Vec<Vec<Vec<f64>>>) -> Self {
         let dim = basis.len();
         Self {
@@ -159,8 +233,9 @@ impl LieAlgebra {
 
     /// Compute [Σaᵢeᵢ, Σbⱼeⱼ] via structure constants.
     pub fn bracket(&self, a: &[f64], b: &[f64]) -> Vec<f64> {
-        assert_eq!(a.len(), self.dimension);
-        assert_eq!(b.len(), self.dimension);
+        if !self.well_formed() || a.len() != self.dimension || b.len() != self.dimension {
+            return vec![f64::NAN; self.dimension.min(MAX_DIMENSION)];
+        }
         let mut result = vec![0.0; self.dimension];
         for i in 0..self.dimension {
             for j in 0..self.dimension {
@@ -176,6 +251,9 @@ impl LieAlgebra {
     }
 
     pub fn verify_antisymmetry(&self) -> bool {
+        if !self.well_formed() {
+            return false;
+        }
         let eps = 1e-10;
         for i in 0..self.dimension {
             for j in 0..self.dimension {
@@ -192,6 +270,9 @@ impl LieAlgebra {
     }
 
     pub fn verify_jacobi(&self) -> bool {
+        if !self.well_formed() {
+            return false;
+        }
         let eps = 1e-8;
         let n = self.dimension;
         for i in 0..n {
@@ -219,6 +300,9 @@ impl LieAlgebra {
     }
 
     pub fn is_abelian(&self) -> bool {
+        if !self.well_formed() {
+            return false;
+        }
         let eps = 1e-10;
         for i in 0..self.dimension {
             for j in 0..self.dimension {
@@ -234,6 +318,9 @@ impl LieAlgebra {
 
     /// Center: {x : [x,y]=0 for all y}
     pub fn center(&self) -> Vec<Vec<f64>> {
+        if !self.well_formed() {
+            return self.unknown_subspace();
+        }
         let eps = 1e-10;
         let n = self.dimension;
         // x is central iff ad(x) = 0 iff Σₖ xₖ C[k][j][i] = 0 for all i,j
@@ -257,6 +344,9 @@ impl LieAlgebra {
 
     /// Derived algebra: span of {[x,y]}
     pub fn derived_algebra(&self) -> Vec<Vec<f64>> {
+        if !self.well_formed() {
+            return self.unknown_subspace();
+        }
         let eps = 1e-10;
         let n = self.dimension;
         let mut generators = Vec::new();
@@ -273,6 +363,9 @@ impl LieAlgebra {
 
     /// Is solvable (derived series terminates within max_depth steps)?
     pub fn is_solvable(&self, max_depth: usize) -> bool {
+        if !self.well_formed() {
+            return false;
+        }
         let eps = 1e-10;
         let n = self.dimension;
         let mut current = self.derived_algebra();
@@ -305,6 +398,9 @@ impl LieAlgebra {
 
     /// Is nilpotent (lower central series terminates within max_depth)?
     pub fn is_nilpotent(&self, max_depth: usize) -> bool {
+        if !self.well_formed() {
+            return false;
+        }
         let eps = 1e-10;
         let n = self.dimension;
         let mut current = self.derived_algebra();
@@ -338,6 +434,9 @@ impl LieAlgebra {
 
     /// Killing form κ(x,y) = tr(ad(x)∘ad(y))
     pub fn killing_form(&self) -> DenseMatrix {
+        if !self.well_formed() {
+            return DenseMatrix::unknown(0, 0);
+        }
         let n = self.dimension;
         let mut kf = DenseMatrix::zero(n, n);
         for i in 0..n {
@@ -351,24 +450,26 @@ impl LieAlgebra {
         kf
     }
 
-    /// Cartan's criterion: semisimple iff Killing form is non-degenerate
+    /// Cartan's criterion: the Killing form is non-degenerate (numerically).
+    /// False if these are not the constants of a Lie algebra.
     pub fn is_semisimple(&self) -> bool {
+        if !self.verify_antisymmetry() || !self.verify_jacobi() {
+            return false;
+        }
         let kf = self.killing_form();
-        let n = kf.rows;
-        if n == 0 {
-            return true;
-        }
-        if n <= 6 {
-            return kf.determinant().abs() > 1e-8;
-        }
-        let rows: Vec<Vec<f64>> = kf.data;
-        row_span(&rows, n, 1e-8).len() == n
+        row_span(&kf.data, self.dimension, 1e-10).len() == self.dimension
     }
 
     /// ad(x) as matrix: (ad(x))ᵢⱼ = Σₖ xₖ Cₖⱼᵢ
     /// This means: ad(x) * e_j = Σᵢ (Σₖ xₖ Cₖⱼᵢ) eᵢ = [x, eⱼ]
     pub fn adjoint_matrix(&self, x: &[f64]) -> DenseMatrix {
+        if !self.well_formed() {
+            return DenseMatrix::unknown(0, 0);
+        }
         let n = self.dimension;
+        if x.len() != n {
+            return DenseMatrix::unknown(n, n);
+        }
         let mut mat = DenseMatrix::zero(n, n);
         for i in 0..n {
             for j in 0..n {
@@ -432,8 +533,23 @@ pub fn so3() -> LieAlgebra {
     LieAlgebra::new("so(3)", vec!["L1".into(), "L2".into(), "L3".into()], c)
 }
 
+/// Stands for an algebra above `MAX_DIMENSION`: not well formed, so every
+/// check on it is `false` or NaN.
+fn too_large(dimension: usize) -> LieAlgebra {
+    LieAlgebra {
+        name: "too large".into(),
+        dimension,
+        basis: Vec::new(),
+        structure_constants: Vec::new(),
+    }
+}
+
 /// Heisenberg algebra of dimension 2n+1
 pub fn heisenberg(n: usize) -> LieAlgebra {
+    let size = n.saturating_mul(2).saturating_add(1);
+    if size > MAX_DIMENSION {
+        return too_large(size);
+    }
     let dim = 2 * n + 1;
     let mut basis_names = Vec::new();
     for i in 0..n {
@@ -455,6 +571,10 @@ pub fn heisenberg(n: usize) -> LieAlgebra {
 
 /// gl(n) — general linear Lie algebra
 pub fn gl(n: usize) -> LieAlgebra {
+    let size = n.saturating_mul(n);
+    if size > MAX_DIMENSION {
+        return too_large(size);
+    }
     let dim = n * n;
     let mut basis_names = Vec::new();
     for i in 0..n {
@@ -484,6 +604,10 @@ pub fn gl(n: usize) -> LieAlgebra {
 
 /// Strictly upper triangular matrices — nilpotent
 pub fn upper_triangular(n: usize) -> LieAlgebra {
+    let size = n.saturating_mul(n.saturating_sub(1)) / 2;
+    if size > MAX_DIMENSION {
+        return too_large(size);
+    }
     let mut pairs = Vec::new();
     for i in 0..n {
         for j in (i + 1)..n {
@@ -542,12 +666,34 @@ pub struct LieRepresentation {
 }
 
 impl LieRepresentation {
-    pub fn new(algebra: LieAlgebra, dimension: usize, rho: Vec<DenseMatrix>) -> Self {
-        assert_eq!(rho.len(), algebra.dimension);
-        for m in &rho {
-            assert_eq!(m.rows, dimension);
-            assert_eq!(m.cols, dimension);
+    /// One finite `dimension` by `dimension` matrix per basis element.
+    pub fn well_formed(&self) -> bool {
+        self.algebra.well_formed()
+            && self.rho.len() == self.algebra.dimension
+            && self.rho.iter().all(|m| {
+                m.rows == self.dimension
+                    && m.cols == self.dimension
+                    && m.well_formed()
+                    && m.data.iter().flatten().all(|v| v.is_finite())
+            })
+    }
+
+    fn same_algebra(&self, other: &Self) -> bool {
+        self.well_formed()
+            && other.well_formed()
+            && self.algebra.structure_constants == other.algebra.structure_constants
+    }
+
+    /// Stands for a combination that does not exist: not well formed.
+    fn none(&self) -> Self {
+        LieRepresentation {
+            algebra: self.algebra.clone(),
+            dimension: 0,
+            rho: Vec::new(),
         }
+    }
+
+    pub fn new(algebra: LieAlgebra, dimension: usize, rho: Vec<DenseMatrix>) -> Self {
         Self {
             algebra,
             dimension,
@@ -557,6 +703,9 @@ impl LieRepresentation {
 
     /// ρ([X,Y]) = ρ(X)ρ(Y) - ρ(Y)ρ(X)
     pub fn verify_homomorphism(&self) -> bool {
+        if !self.well_formed() {
+            return false;
+        }
         let eps = 1e-8;
         let n = self.algebra.dimension;
         for i in 0..n {
@@ -583,6 +732,9 @@ impl LieRepresentation {
     }
 
     pub fn character(&self, element: &[f64]) -> f64 {
+        if !self.well_formed() || element.len() != self.algebra.dimension {
+            return f64::NAN;
+        }
         let mut mat = DenseMatrix::zero(self.dimension, self.dimension);
         for (i, &coeff) in element.iter().enumerate() {
             mat = mat.add(&self.rho[i].scale(coeff));
@@ -590,53 +742,47 @@ impl LieRepresentation {
         mat.trace()
     }
 
+    /// Irreducible over the complex numbers, by Burnside's theorem: the
+    /// matrices and the identity generate every `n` by `n` matrix. A real
+    /// representation that only splits over C (a plane rotation) counts as
+    /// reducible. `false` also when it is not checked: malformed input or a
+    /// dimension of 0 or above 16.
     pub fn is_irreducible(&self) -> bool {
-        if self.dimension > 6 {
-            return true;
-        }
         let n = self.dimension;
-        let eps = 1e-8;
-        for seed in 0..n {
-            let mut generators = vec![unit_vec(seed, n)];
-            let mut changed = true;
-            while changed {
-                changed = false;
-                let current_span = row_span(&generators, n, eps);
-                for rho_i in &self.rho {
-                    for v in &current_span {
-                        let mut new_v = vec![0.0; n];
-                        for r in 0..n {
-                            for cc in 0..n {
-                                new_v[r] += rho_i.data[r][cc] * v[cc];
-                            }
-                        }
-                        if new_v.iter().any(|&x| x.abs() > eps) {
-                            let mut test = generators.clone();
-                            test.push(new_v);
-                            let expanded = row_span(&test, n, eps);
-                            if expanded.len() > current_span.len() {
-                                generators = test;
-                                changed = true;
-                                break;
-                            }
-                        }
-                    }
-                    if changed {
-                        break;
-                    }
+        if !(1..=16).contains(&n) || !self.well_formed() {
+            return false;
+        }
+        // orthonormal basis of the algebra generated, grown by left products
+        let mut basis: Vec<Vec<f64>> = Vec::new();
+        let mut queue = vec![DenseMatrix::identity(n)];
+        while let Some(m) = queue.pop() {
+            let mut v: Vec<f64> = m.data.concat();
+            let size = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            for _ in 0..2 {
+                for b in &basis {
+                    let along = dot_product(b, &v);
+                    v.iter_mut().zip(b).for_each(|(x, y)| *x -= along * y);
                 }
             }
-            let span = row_span(&generators, n, eps);
-            let dim = span.len();
-            if dim > 0 && dim < n {
-                return false;
+            let left = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            if left.is_nan() || left <= 1e-9 * size {
+                continue;
             }
+            v.iter_mut().for_each(|x| *x /= left);
+            let kept = DenseMatrix::from_vec(v.chunks(n).map(<[f64]>::to_vec).collect());
+            basis.push(v);
+            if basis.len() == n * n {
+                return true;
+            }
+            queue.extend(self.rho.iter().map(|g| g.multiply(&kept)));
         }
-        true
+        false
     }
 
     pub fn direct_sum(&self, other: &LieRepresentation) -> LieRepresentation {
-        assert_eq!(self.algebra.dimension, other.algebra.dimension);
+        if !self.same_algebra(other) {
+            return self.none();
+        }
         let new_dim = self.dimension + other.dimension;
         let rho: Vec<DenseMatrix> = self
             .rho
@@ -661,7 +807,10 @@ impl LieRepresentation {
     }
 
     pub fn tensor_product(&self, other: &LieRepresentation) -> LieRepresentation {
-        assert_eq!(self.algebra.dimension, other.algebra.dimension);
+        let too_big = self.dimension.saturating_mul(other.dimension) > 1024;
+        if !self.same_algebra(other) || too_big {
+            return self.none();
+        }
         let new_dim = self.dimension * other.dimension;
         let rho: Vec<DenseMatrix> = self
             .rho
@@ -702,11 +851,11 @@ pub struct ExponentialMap;
 impl ExponentialMap {
     pub fn exp_of(algebra: &LieAlgebra, x: &[f64], terms: usize) -> DenseMatrix {
         let ad_x = algebra.adjoint_matrix(x);
-        let n = algebra.dimension;
+        let n = ad_x.rows;
         let mut result = DenseMatrix::identity(n);
         let mut power = DenseMatrix::identity(n);
         let mut factorial = 1.0;
-        for k in 1..=terms {
+        for k in 1..=terms.min(170) {
             power = power.multiply(&ad_x);
             factorial *= k as f64;
             result = result.add(&power.scale(1.0 / factorial));
@@ -721,8 +870,8 @@ impl ExponentialMap {
         let x_xy = algebra.bracket(x, &xy);
         let y_xy = algebra.bracket(y, &xy);
 
-        let mut z = vec![0.0; n];
-        for i in 0..n {
+        let mut z = vec![0.0; n.min(xy.len())];
+        for i in 0..z.len().min(x.len()).min(y.len()) {
             z[i] = x[i] + y[i] + 0.5 * xy[i] + x_xy[i] / 12.0 - y_xy[i] / 12.0;
         }
         z
@@ -738,32 +887,68 @@ pub struct RootSystem {
 }
 
 impl RootSystem {
+    /// a_ij = 2 (α_i, α_j) / (α_i, α_i). NaN for a zero root or roots of
+    /// different lengths of coordinates.
     pub fn cartan_matrix(&self) -> DenseMatrix {
         let n = self.simple_roots.len();
         let mut cm = DenseMatrix::zero(n, n);
         for i in 0..n {
             for j in 0..n {
-                let dot = dot_product(&self.simple_roots[i], &self.simple_roots[j]);
-                let norm_i = dot_product(&self.simple_roots[i], &self.simple_roots[i]);
-                cm.set(i, j, 2.0 * dot / norm_i);
+                let (a, b) = (&self.simple_roots[i], &self.simple_roots[j]);
+                let value = if a.len() == b.len() {
+                    2.0 * dot_product(a, b) / dot_product(a, a)
+                } else {
+                    f64::NAN
+                };
+                cm.set(i, j, value);
             }
         }
         cm
     }
 
+    /// Edges carry a_ij·a_ji (1, 2 or 3). A pair that cannot occur between
+    /// simple roots gets `u32::MAX`, which classifies as `Unknown`.
     pub fn dynkin_diagram(&self) -> DynkinDiagram {
         let cm = self.cartan_matrix();
         let n = self.simple_roots.len();
+        let whole = |v: f64| v <= 1e-9 && (v - v.round()).abs() < 1e-9;
         let mut edges = Vec::new();
         for i in 0..n {
             for j in (i + 1)..n {
-                let val = cm.data[i][j].round() as i32;
-                if val != 0 {
-                    edges.push((i, j, val.unsigned_abs() as u32));
+                let (a, b) = (cm.data[i][j], cm.data[j][i]);
+                let product = (a * b).round();
+                if !(whole(a) && whole(b) && product <= 3.0) {
+                    edges.push((i, j, u32::MAX));
+                } else if product != 0.0 {
+                    edges.push((i, j, product as u32));
                 }
             }
         }
         DynkinDiagram { nodes: n, edges }
+    }
+
+    /// The type of the simple roots. Unlike the diagram alone this tells C from
+    /// B: in C the root at the end of the double bond is the long one.
+    pub fn dynkin_type(&self) -> DynkinType {
+        let diagram = self.dynkin_diagram();
+        let kind = diagram.classify();
+        let DynkinType::B(n) = kind else {
+            return kind;
+        };
+        let degree = |v| {
+            let ends = diagram.edges.iter().filter(|e| e.0 == v || e.1 == v);
+            ends.count()
+        };
+        let long_leaf = diagram.edges.iter().filter(|e| e.2 == 2).any(|&(i, j, _)| {
+            let (leaf, inner) = if degree(i) == 1 { (i, j) } else { (j, i) };
+            let cm = self.cartan_matrix();
+            cm.data[leaf][inner].abs() < cm.data[inner][leaf].abs()
+        });
+        if n >= 3 && long_leaf {
+            DynkinType::C(n)
+        } else {
+            kind
+        }
     }
 
     pub fn positive_roots(&self) -> Vec<Vec<f64>> {
@@ -783,22 +968,26 @@ impl RootSystem {
             .collect()
     }
 
+    /// Order of the Weyl group; 0 if the type is unknown or the order does not
+    /// fit in a `usize`.
     pub fn weyl_group_size(&self) -> usize {
-        let dd = self.dynkin_diagram();
-        match dd.classify() {
-            DynkinType::A(n) => (1..=n + 1).product(),
-            DynkinType::B(n) | DynkinType::C(n) => {
-                (1..=n).product::<usize>() * 2usize.pow(n as u32)
-            }
-            DynkinType::D(n) => (1..=n).product::<usize>() * 2usize.pow((n - 1) as u32),
-            DynkinType::E(6) => 51840,
-            DynkinType::E(7) => 2903040,
-            DynkinType::E(8) => 696729600,
-            DynkinType::F4 => 1152,
-            DynkinType::G2 => 12,
-            DynkinType::E(_) => 0,
-            DynkinType::Unknown => 0,
+        let factorial = |n: usize| (1..=n).try_fold(1usize, usize::checked_mul);
+        let times_two_to = |n: usize, f: usize| {
+            let p = u32::try_from(n).ok().and_then(|n| 2usize.checked_pow(n))?;
+            f.checked_mul(p)
+        };
+        match self.dynkin_type() {
+            DynkinType::A(n) => factorial(n.saturating_add(1)),
+            DynkinType::B(n) | DynkinType::C(n) => factorial(n).and_then(|f| times_two_to(n, f)),
+            DynkinType::D(n) => factorial(n).and_then(|f| times_two_to(n - 1, f)),
+            DynkinType::E(6) => Some(51840),
+            DynkinType::E(7) => Some(2903040),
+            DynkinType::E(8) => Some(696729600),
+            DynkinType::F4 => Some(1152),
+            DynkinType::G2 => Some(12),
+            DynkinType::E(_) | DynkinType::Unknown => None,
         }
+        .unwrap_or(0)
     }
 }
 
@@ -809,75 +998,67 @@ pub struct DynkinDiagram {
 }
 
 impl DynkinDiagram {
+    /// Classify a connected diagram, whatever the order of its nodes. Edge
+    /// weights are 1, 2 or 3. B and C have the same diagram and give `B`.
     pub fn classify(&self) -> DynkinType {
         let n = self.nodes;
-        if self.edges.is_empty() && n == 1 {
-            return DynkinType::A(1);
+        if n == 0 || n > 10_000 || self.edges.len() != n - 1 {
+            return DynkinType::Unknown;
         }
-        let edge_count = self.edges.len();
-
-        // G₂: 2 nodes, one edge with multiplicity 3
-        if n == 2 && edge_count == 1 && self.edges[0].2 == 3 {
-            return DynkinType::G2;
+        let mut next = vec![Vec::new(); n];
+        for &(i, j, m) in &self.edges {
+            if i >= n || j >= n || i == j || !(1..=3).contains(&m) {
+                return DynkinType::Unknown;
+            }
+            next[i].push((j, m));
+            next[j].push((i, m));
         }
-
-        // F₄: 4 nodes, chain with edge pattern 1-2-1 (must check before Bₙ)
-        if n == 4 && edge_count == 3 {
-            let mut mults: Vec<u32> = self.edges.iter().map(|(_, _, m)| *m).collect();
-            mults.sort();
-            if mults == vec![1, 1, 2] && is_chain(n, &self.edges) {
-                return DynkinType::F4;
+        // with n-1 edges, connected means a tree
+        let mut seen = vec![false; n];
+        let mut stack = vec![0];
+        while let Some(v) = stack.pop() {
+            if !std::mem::replace(&mut seen[v], true) {
+                stack.extend(next[v].iter().map(|e| e.0));
             }
         }
-
-        // Bₙ: one edge with multiplicity 2, rest multiplicity 1, chain structure
-        if n >= 2 {
-            let m2_count = self.edges.iter().filter(|(_, _, m)| *m == 2).count();
-            let m1_count = self.edges.iter().filter(|(_, _, m)| *m == 1).count();
-            if m2_count == 1 && m1_count == n - 2 && edge_count == n - 1 && is_chain(n, &self.edges)
-            {
-                return DynkinType::B(n);
-            }
+        if seen.contains(&false) || next.iter().any(|e| e.len() > 3) {
+            return DynkinType::Unknown;
         }
-
-        // Simple chain (all multiplicity 1) → Aₙ
-        if self.edges.iter().all(|(_, _, m)| *m == 1)
-            && edge_count == n - 1
-            && is_chain(n, &self.edges)
-        {
-            return DynkinType::A(n);
-        }
-
-        // Dₙ: Y-shaped with all multiplicity 1
-        if n >= 4 && self.edges.iter().all(|(_, _, m)| *m == 1) && edge_count == n - 1 {
-            let mut deg = vec![0usize; n];
-            for (i, j, _) in &self.edges {
-                deg[*i] += 1;
-                deg[*j] += 1;
+        let multiple: Vec<_> = self.edges.iter().filter(|e| e.2 > 1).collect();
+        let branches: Vec<usize> = (0..n).filter(|&v| next[v].len() == 3).collect();
+        match (multiple.as_slice(), branches.as_slice()) {
+            ([], []) => DynkinType::A(n),
+            ([], &[centre]) => {
+                let mut arms: Vec<usize> = next[centre]
+                    .iter()
+                    .map(|&(mut v, _)| {
+                        let (mut from, mut length) = (centre, 1);
+                        while let Some(&(w, _)) = next[v].iter().find(|e| e.0 != from) {
+                            (from, v, length) = (v, w, length + 1);
+                        }
+                        length
+                    })
+                    .collect();
+                arms.sort_unstable();
+                match arms.as_slice() {
+                    [1, 1, _] => DynkinType::D(n),
+                    [1, 2, k @ 2..=4] => DynkinType::E(*k as u8 + 4),
+                    _ => DynkinType::Unknown,
+                }
             }
-            let deg3 = deg.iter().filter(|&&d| d == 3).count();
-            let deg1 = deg.iter().filter(|&&d| d == 1).count();
-            if deg3 == 1 && deg1 == 3 {
-                return DynkinType::D(n);
+            (&[&(_, _, 3)], []) if n == 2 => DynkinType::G2,
+            (&[&(i, j, 2)], []) => {
+                if next[i].len() == 1 || next[j].len() == 1 {
+                    DynkinType::B(n)
+                } else if n == 4 {
+                    DynkinType::F4
+                } else {
+                    DynkinType::Unknown
+                }
             }
+            _ => DynkinType::Unknown,
         }
-
-        DynkinType::Unknown
     }
-}
-
-fn is_chain(n: usize, edges: &[(usize, usize, u32)]) -> bool {
-    if edges.len() != n - 1 {
-        return false;
-    }
-    let mut deg = vec![0usize; n];
-    for (i, j, _) in edges {
-        deg[*i] += 1;
-        deg[*j] += 1;
-    }
-    let endpoints = deg.iter().filter(|&&d| d == 1).count();
-    let internal = deg.iter().filter(|&&d| d == 2).count();
-    endpoints == 2 && internal == n - 2
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -907,7 +1088,9 @@ pub fn sl2_root_system() -> RootSystem {
 
 pub fn sl_n_root_system(n: usize) -> RootSystem {
     let mut simple = Vec::new();
-    for i in 0..n - 1 {
+    // at most 200: there are n² roots of n coordinates
+    let n = if n > 200 { 0 } else { n };
+    for i in 0..n.saturating_sub(1) {
         let mut alpha = vec![0.0; n];
         alpha[i] = 1.0;
         alpha[i + 1] = -1.0;
@@ -951,39 +1134,33 @@ fn dot_product(a: &[f64], b: &[f64]) -> f64 {
 }
 
 fn row_span(vectors: &[Vec<f64>], n: usize, eps: f64) -> Vec<Vec<f64>> {
-    if vectors.is_empty() {
-        return vec![];
-    }
     let mut mat: Vec<Vec<f64>> = vectors.to_vec();
+    let largest = mat.iter().flatten().fold(0.0f64, |a, x| a.max(x.abs()));
+    let tol = eps * largest.max(1.0);
     let mut row = 0;
     for col in 0..n {
-        let mut found = None;
-        for r in row..mat.len() {
-            if mat[r][col].abs() > eps {
-                found = Some(r);
-                break;
-            }
+        let best =
+            (row..mat.len()).max_by(|&a, &b| mat[a][col].abs().total_cmp(&mat[b][col].abs()));
+        let Some(pivot_row) = best.filter(|&r| mat[r][col].abs() > tol) else {
+            continue;
+        };
+        mat.swap(row, pivot_row);
+        let scale = mat[row][col];
+        for j in 0..n {
+            mat[row][j] /= scale;
         }
-        if let Some(pivot_row) = found {
-            mat.swap(row, pivot_row);
-            let scale = mat[row][col];
-            for j in 0..n {
-                mat[row][j] /= scale;
-            }
-            for r in 0..mat.len() {
-                if r != row && mat[r][col].abs() > eps {
-                    let factor = mat[r][col];
-                    for j in 0..n {
-                        mat[r][j] -= factor * mat[row][j];
-                    }
+        for r in 0..mat.len() {
+            if r != row {
+                let factor = mat[r][col];
+                for j in 0..n {
+                    mat[r][j] -= factor * mat[row][j];
                 }
             }
-            row += 1;
         }
+        row += 1;
     }
-    mat.into_iter()
-        .filter(|r| r.iter().any(|&v| v.abs() > eps))
-        .collect()
+    mat.truncate(row);
+    mat
 }
 
 /// Find null space of a system of equations (rows are equations, n is the number of variables)

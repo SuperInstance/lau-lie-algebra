@@ -11,9 +11,8 @@ The symmetries a hermit crab carries — bilateral, rotational — are Lie group
 3. [Architecture](#architecture)
 4. [API Reference](#api-reference)
 5. [Examples](#examples)
-6. [Theorems Verified](#theorems-verified)
-7. [Installation & Usage](#installation--usage)
-8. [License](#license)
+6. [Installation & Usage](#installation--usage)
+7. [License](#license)
 
 ---
 
@@ -26,9 +25,9 @@ This crate implements computational Lie algebra theory in pure Rust with zero ex
 - **Structural analysis**: Killing form, Cartan's criterion, center, derived algebra, solvability, nilpotency
 - **Representations**: homomorphism verification, irreducibility testing, direct sum and tensor product, character computation
 - **Exponential map and BCH formula**: matrix exponential via adjoint representation, Baker–Campbell–Hausdorff to third order
-- **Root systems and Dynkin diagrams**: Cartan matrices, root classification, Weyl group sizes, automatic type detection (Aₙ, Bₙ, Cₙ, Dₙ, E₆₋₈, F₄, G₂)
+- **Root systems and Dynkin diagrams**: Cartan matrices, root classification, Weyl group sizes, type detection from simple roots (Aₙ, Bₙ, Cₙ, Dₙ, E₆₋₈, F₄, G₂) in any node order
 
-All results are verified against 99 property-based tests.
+Calculations are in `f64` with fixed tolerances. The behaviour is covered by the tests in `src/tests.rs` and `tests/repair.rs`.
 
 ---
 
@@ -72,7 +71,7 @@ A **representation** ρ: 𝔤 → gl(V) is a linear map preserving brackets:
 
 This crate can:
 - Verify that a given map is a representation (`verify_homomorphism`)
-- Test irreducibility by checking for invariant subspaces (`is_irreducible`)
+- Test irreducibility over the complex numbers (`is_irreducible`): the representation matrices and the identity must generate the whole matrix algebra (Burnside), checked up to dimension 16
 - Compute characters χ(X) = tr(ρ(X))
 - Construct direct sums and tensor products of representations
 
@@ -102,15 +101,15 @@ This crate computes BCH to third order.
 
 ## Architecture
 
-```
+```text
 src/
 ├── lib.rs       — All types, constructors, algorithms, and helpers
-└── tests.rs     — 99 tests organized by module
+└── tests.rs     — unit tests organized by module
 ```
 
 ### Type Hierarchy
 
-```
+```text
 LieAlgebra                    — core algebra with structure constants
   ├── bracket(), killing_form(), is_semisimple(), center(), …
   │
@@ -148,9 +147,11 @@ All types implement `Serialize`/`Deserialize` via serde. Algebras, representatio
 
 ## API Reference
 
+Algebras are limited to dimension 128. Ill-shaped or non-finite input gives `false` or NaN. The diagram of `Bₙ` and `Cₙ` is the same: `classify()` answers `B(n)`, and `RootSystem::dynkin_type()` tells them apart from the root lengths. The Baker–Campbell–Hausdorff series is cut off after third order.
+
 ### LieAlgebra
 
-```rust
+```rust,ignore
 // Construction
 let alg = LieAlgebra::new("name", vec!["e".into(), "h".into(), "f".into()], structure_constants);
 
@@ -174,7 +175,7 @@ alg.is_nilpotent(max_depth);
 
 ### Pre-built Algebras
 
-```rust
+```rust,ignore
 let sl = sl2();                           // sl(2,ℝ): {e,h,f}, dim 3
 let so = so3();                           // so(3): rotations, dim 3
 let h1 = heisenberg(1);                   // Heisenberg, dim 3
@@ -186,11 +187,11 @@ let cp = cross_product_lie();             // ℝ³ with cross product (≅ so(3)
 
 ### LieRepresentation
 
-```rust
+```rust,ignore
 let rep = LieRepresentation::new(algebra, dimension, rho_matrices);
 
 rep.verify_homomorphism();                // ρ([X,Y]) = [ρ(X),ρ(Y)]
-rep.is_irreducible();                     // no nontrivial invariant subspaces
+rep.is_irreducible();                     // irreducible over C (dimension up to 16)
 rep.character(&element);                  // tr(ρ(element))
 rep.direct_sum(&other);                   // ⊕ representation
 rep.tensor_product(&other);               // ⊗ representation
@@ -198,7 +199,7 @@ rep.tensor_product(&other);               // ⊗ representation
 
 ### ExponentialMap
 
-```rust
+```rust,ignore
 // Matrix exponential via adjoint representation (Taylor series)
 let exp_x = ExponentialMap::exp_of(&alg, &x, num_terms);
 
@@ -209,7 +210,7 @@ let z = ExponentialMap::baker_campbell_hausdorff(&alg, &x, &y);
 
 ### RootSystem
 
-```rust
+```rust,ignore
 let rs = sl_n_root_system(3);             // A₂ root system
 let rs2 = sl2_root_system();              // A₁ root system
 
@@ -222,7 +223,7 @@ rs.weyl_group_size();                     // |W|
 
 ### DynkinDiagram
 
-```rust
+```rust,ignore
 let dd = rs.dynkin_diagram();
 dd.classify();                            // → DynkinType::A(2), etc.
 dd.nodes;                                 // number of simple roots
@@ -231,7 +232,7 @@ dd.edges;                                 // Vec<(i, j, multiplicity)>
 
 ### DenseMatrix
 
-```rust
+```rust,ignore
 let m = DenseMatrix::from_vec(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
 
 m.multiply(&other);                       // matrix product
@@ -239,7 +240,7 @@ m.add(&other);                            // element-wise sum
 m.scale(s);                               // scalar multiply
 m.transpose();
 m.trace();
-m.determinant();                          // cofactor expansion (n ≤ 6)
+m.determinant();                          // elimination with pivoting; NaN if not square
 m.commutator(&other);                     // AB - BA
 ```
 
@@ -276,6 +277,7 @@ assert_eq!(alg.center().len(), 0);      // center is trivial
 ### Killing Form and Cartan's Criterion
 
 ```rust
+# use lau_lie_algebra::*;
 let kf = sl2().killing_form();
 // κ in basis {e,h,f}:
 //   κ(e,e)=0, κ(f,f)=0, κ(h,h)=8
@@ -291,6 +293,7 @@ assert!(h.killing_form().determinant().abs() < 1e-8); // degenerate → not semi
 ### Representations of sl(2)
 
 ```rust
+# use lau_lie_algebra::*;
 // Fundamental (2-dimensional) representation
 let rep = sl2_fundamental_representation();
 assert!(rep.verify_homomorphism());       // ρ preserves brackets
@@ -314,6 +317,7 @@ assert!(tp.verify_homomorphism());
 ### Exponential Map and BCH
 
 ```rust
+# use lau_lie_algebra::*;
 let alg = sl2();
 
 // exp(0) = I
@@ -333,6 +337,7 @@ let z = ExponentialMap::baker_campbell_hausdorff(
 ### Root Systems and Classification
 
 ```rust
+# use lau_lie_algebra::*;
 // sl(3) → A₂ root system
 let rs = sl_n_root_system(3);
 assert_eq!(rs.roots.len(), 6);            // 6 total roots
@@ -358,6 +363,7 @@ for n in 2..=5 {
 ### Nilpotent and Solvable Algebras
 
 ```rust
+# use lau_lie_algebra::*;
 // Heisenberg algebra: nilpotent (hence solvable)
 let h = heisenberg(1);
 assert!(h.is_nilpotent(5));
@@ -378,6 +384,7 @@ assert!(ut2.is_abelian());
 ### Isomorphism: so(3) ≅ ℝ³ with Cross Product
 
 ```rust
+# use lau_lie_algebra::*;
 let so = so3();
 let cp = cross_product_lie();
 
@@ -390,90 +397,6 @@ assert!(cp.is_semisimple());
 
 // Same bracket structure: [e₁,e₂] = e₃, [e₂,e₃] = e₁, [e₃,e₁] = e₂
 ```
-
----
-
-## Theorems Verified
-
-All 99 tests serve as machine-checked proofs. Here is the complete list of verified theorems:
-
-### Axiom Verification
-
-1. **Antisymmetry** [X,Y] = −[Y,X]: verified for sl(2), so(3), gl(2), Heisenberg, upper triangular, cross product, abelian — 7 tests
-2. **Jacobi identity**: verified for all of the above — 8 tests
-
-### sl(2) — The Prototype
-
-3. **Defining relations**: [h,e]=2e, [h,f]=−2f, [e,f]=h — `test_sl2_brackets`
-4. **Semisimple** (Killing form non-degenerate) — `test_sl2_semisimple`
-5. **Not solvable**, not nilpotent — `test_sl2_not_solvable`, `test_sl2_not_nilpotent`
-6. **Trivial center** (dim 0) — `test_sl2_center_empty`
-7. **Killing form**: κ(e,e)=0, κ(f,f)=0, κ(h,h)=8, κ(e,f)=4 — `test_sl2_killing_form`
-8. **Adjoint representation**: ad(h) is diag(2,0,−2) — `test_sl2_adjoint_matrix`
-9. **Derived algebra** = sl(2) itself (dim 3) — `test_sl2_derived_algebra`
-
-### Classical Algebras
-
-10. **so(3) ≅ su(2)**: same dimension, both semisimple — `test_so3_isomorphic_to_sl2`
-11. **gl(2) not semisimple**: has nontrivial center (scalar matrices) — `test_gl2_not_semisimple`, `test_gl2_center`
-12. **Cross product ≅ so(3)**: same structure constants — `test_cross_product_isomorphic_to_so3`
-
-### Nilpotent and Solvable Algebras
-
-13. **Heisenberg is nilpotent** (hence solvable) — 4 tests for n=1,2
-14. **Heisenberg not semisimple**: degenerate Killing form — `test_heisenberg_not_semisimple`
-15. **Heisenberg center** = span{z}, dimension 1 — `test_heisenberg_center_dim1`
-16. **Upper triangular is nilpotent** — `test_upper_triangular_nilpotent`
-17. **Upper triangular n=2 is abelian** — `test_upper_triangular_2_jacobi`
-
-### Killing Form and Cartan's Criterion
-
-18. **sl(2) Killing form non-degenerate**: det ≠ 0 — `test_killing_form_sl2_nondegenerate`
-19. **Heisenberg Killing form degenerate**: det = 0 — `test_killing_form_heisenberg_degenerate`
-20. **so(3) Killing form non-degenerate** — `test_so3_killing_form`
-
-### Representation Theory
-
-21. **sl(2) fundamental rep** is a homomorphism and irreducible — 6 tests
-22. **Character** of h in fundamental rep = 0 — `test_sl2_fundamental_character`
-23. **Direct sum** preserves homomorphism, is reducible — `test_direct_sum`, `test_direct_sum_not_irreducible`
-24. **Tensor product** preserves homomorphism — `test_tensor_product`
-25. **Adjoint representation** of sl(2) is a valid representation — `test_adjoint_representation_is_representation`
-
-### Exponential Map
-
-26. **exp(0) = I** — `test_exp_identity`
-27. **exp(h)** gives diagonal entries exp(±2t) — `test_exp_of_small_element`
-28. **BCH(X,0) = X** — `test_bch_zero_y`
-29. **BCH commutes for parallel elements** — `test_bch_commutative_case`
-30. **BCH full third-order formula** for [e,f] — `test_bch_formula_terms`
-
-### Root Systems
-
-31. **sl(2) Cartan matrix** = [2] — `test_sl2_cartan_matrix`
-32. **sl(3) Cartan matrix** = [[2,−1],[−1,2]] — `test_sl3_cartan_matrix`
-33. **sl(n) has n(n−1) total roots** — `test_sl3_total_roots`
-34. **sl(3) has 3 positive roots** — `test_sl3_positive_roots`
-
-### Dynkin Diagram Classification
-
-35. **A₁ through A₅**: sl(n+1) gives Aₙ — `test_dynkin_a1` through `test_sl_n_dynkin_an_minus_1`
-36. **B₂**: detected from multiplicity-2 edge — `test_dynkin_b2`
-37. **G₂**: detected from multiplicity-3 edge — `test_dynkin_g2`
-38. **D₄**: Y-shaped diagram — `test_dynkin_d4`
-39. **F₄**: chain with multiplicities 1-2-1 — `test_dynkin_f4`
-
-### Weyl Group
-
-40. **|W(A₁)| = 2**, **|W(A₂)| = 6**, **|W(A₃)| = 24** — 3 tests
-
-### Abelian Algebra
-
-41. **Abelian**: satisfies Jacobi, antisymmetry, is solvable and nilpotent, not semisimple — `test_abelian_algebra`
-
-### Serialization
-
-42. All major types round-trip through JSON: LieAlgebra, LieRepresentation, RootSystem, DynkinDiagram, DynkinType, DenseMatrix — 6 tests
 
 ---
 
@@ -495,7 +418,7 @@ Or clone and use locally:
 ```bash
 git clone https://github.com/SuperInstance/lau-lie-algebra.git
 cd lau-lie-algebra
-cargo test   # Run all 99 tests
+cargo test   # Run the tests
 ```
 
 ### Dependencies
