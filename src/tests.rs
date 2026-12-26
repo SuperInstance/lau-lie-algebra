@@ -69,7 +69,11 @@ fn test_determinant_2x2() {
 
 #[test]
 fn test_determinant_3x3() {
-    let m = DenseMatrix::from_vec(vec![vec![1.0, 2.0, 3.0], vec![4.0, 5.0, 6.0], vec![7.0, 8.0, 0.0]]);
+    let m = DenseMatrix::from_vec(vec![
+        vec![1.0, 2.0, 3.0],
+        vec![4.0, 5.0, 6.0],
+        vec![7.0, 8.0, 0.0],
+    ]);
     assert!((m.determinant() - 27.0).abs() < EPS);
 }
 
@@ -175,7 +179,11 @@ fn test_sl2_killing_form() {
     assert!((kf.data[0][0] - 0.0).abs() < EPS);
     assert!((kf.data[2][2] - 0.0).abs() < EPS);
     assert!((kf.data[1][1] - 8.0).abs() < EPS);
-    assert!((kf.data[0][2] - 4.0).abs() < EPS, "κ(e,f) = {}", kf.data[0][2]);
+    assert!(
+        (kf.data[0][2] - 4.0).abs() < EPS,
+        "κ(e,f) = {}",
+        kf.data[0][2]
+    );
     assert!((kf.data[2][0] - 4.0).abs() < EPS);
     assert!(kf.data[0][1].abs() < EPS);
     assert!(kf.data[1][0].abs() < EPS);
@@ -455,7 +463,14 @@ fn test_exp_identity() {
     for i in 0..3 {
         for j in 0..3 {
             let expected = if i == j { 1.0 } else { 0.0 };
-            assert!((exp.data[i][j] - expected).abs() < EPS, "exp(0)[{}][{}] = {} ≠ {}", i, j, exp.data[i][j], expected);
+            assert!(
+                (exp.data[i][j] - expected).abs() < EPS,
+                "exp(0)[{}][{}] = {} ≠ {}",
+                i,
+                j,
+                exp.data[i][j],
+                expected
+            );
         }
     }
 }
@@ -485,7 +500,7 @@ fn test_bch_formula_terms() {
     // BCH: X + Y + ½[X,Y] + 1/12[X,[X,Y]] - 1/12[Y,[X,Y]]
     // [e,f] = h → ½h
     // [e,h] = -2e → 1/12·(-2e)
-    // [f,h] = 2f → -1/12·(2f)  Wait: [Y,[X,Y]] = [f,[e,f]] = [f,h] = 2f? 
+    // [f,h] = 2f → -1/12·(2f)  Wait: [Y,[X,Y]] = [f,[e,f]] = [f,h] = 2f?
     // No: [f,h] = -[h,f] = 2f? Let me check: [h,f] = -2f, so [f,h] = 2f
     // Hmm wait, [Y,[X,Y]] = [f, [e,f]] = [f, h]
     // [f, h] = -[h, f] = 2f? No: [h,f] = -2f means [f,h] = 2f.
@@ -582,38 +597,83 @@ fn test_sl3_cartan_matrix() {
 
 #[test]
 fn test_dynkin_a1() {
-    assert_eq!(DynkinDiagram { nodes: 1, edges: vec![] }.classify(), DynkinType::A(1));
+    assert_eq!(
+        DynkinDiagram {
+            nodes: 1,
+            edges: vec![]
+        }
+        .classify(),
+        DynkinType::A(1)
+    );
 }
 
 #[test]
 fn test_dynkin_a2() {
-    assert_eq!(DynkinDiagram { nodes: 2, edges: vec![(0, 1, 1)] }.classify(), DynkinType::A(2));
+    assert_eq!(
+        DynkinDiagram {
+            nodes: 2,
+            edges: vec![(0, 1, 1)]
+        }
+        .classify(),
+        DynkinType::A(2)
+    );
 }
 
 #[test]
 fn test_dynkin_a3() {
-    assert_eq!(DynkinDiagram { nodes: 3, edges: vec![(0, 1, 1), (1, 2, 1)] }.classify(), DynkinType::A(3));
+    assert_eq!(
+        DynkinDiagram {
+            nodes: 3,
+            edges: vec![(0, 1, 1), (1, 2, 1)]
+        }
+        .classify(),
+        DynkinType::A(3)
+    );
 }
 
 #[test]
 fn test_dynkin_b2() {
-    assert_eq!(DynkinDiagram { nodes: 2, edges: vec![(0, 1, 2)] }.classify(), DynkinType::B(2));
+    assert_eq!(
+        DynkinDiagram {
+            nodes: 2,
+            edges: vec![(0, 1, 2)]
+        }
+        .classify(),
+        DynkinType::B(2)
+    );
 }
 
 #[test]
 fn test_dynkin_g2() {
-    assert_eq!(DynkinDiagram { nodes: 2, edges: vec![(0, 1, 3)] }.classify(), DynkinType::G2);
+    assert_eq!(
+        DynkinDiagram {
+            nodes: 2,
+            edges: vec![(0, 1, 3)]
+        }
+        .classify(),
+        DynkinType::G2
+    );
 }
 
 #[test]
 fn test_dynkin_d4() {
-    assert_eq!(DynkinDiagram { nodes: 4, edges: vec![(0, 1, 1), (1, 2, 1), (1, 3, 1)] }.classify(), DynkinType::D(4));
+    assert_eq!(
+        DynkinDiagram {
+            nodes: 4,
+            edges: vec![(0, 1, 1), (1, 2, 1), (1, 3, 1)]
+        }
+        .classify(),
+        DynkinType::D(4)
+    );
 }
 
 #[test]
 fn test_dynkin_f4() {
     // F₄: chain 4 nodes with multiplicities 1,2,1
-    let dd = DynkinDiagram { nodes: 4, edges: vec![(0, 1, 1), (1, 2, 2), (2, 3, 1)] };
+    let dd = DynkinDiagram {
+        nodes: 4,
+        edges: vec![(0, 1, 1), (1, 2, 2), (2, 3, 1)],
+    };
     assert_eq!(dd.classify(), DynkinType::F4);
 }
 
@@ -653,8 +713,11 @@ fn test_weyl_group_a1() {
 
 #[test]
 fn test_abelian_algebra() {
-    let alg = LieAlgebra::new("abelian(2)", vec!["a".into(), "b".into()],
-        vec![vec![vec![0.0; 2]; 2]; 2]);
+    let alg = LieAlgebra::new(
+        "abelian(2)",
+        vec!["a".into(), "b".into()],
+        vec![vec![vec![0.0; 2]; 2]; 2],
+    );
     assert!(alg.is_abelian());
     assert!(alg.verify_jacobi());
     assert!(alg.verify_antisymmetry());
@@ -714,7 +777,10 @@ fn test_root_system_serde() {
 
 #[test]
 fn test_dynkin_diagram_serde() {
-    let dd = DynkinDiagram { nodes: 3, edges: vec![(0, 1, 1), (1, 2, 1)] };
+    let dd = DynkinDiagram {
+        nodes: 3,
+        edges: vec![(0, 1, 1), (1, 2, 1)],
+    };
     let json = serde_json::to_string(&dd).unwrap();
     let dd2: DynkinDiagram = serde_json::from_str(&json).unwrap();
     assert_eq!(dd2.classify(), DynkinType::A(3));
@@ -770,4 +836,3 @@ fn test_adjoint_representation_is_representation() {
     let adj_rep = LieRepresentation::new(alg, n, rho);
     assert!(adj_rep.verify_homomorphism());
 }
-

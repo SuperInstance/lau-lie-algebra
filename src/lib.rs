@@ -15,11 +15,19 @@ impl DenseMatrix {
         for i in 0..n {
             data[i][i] = 1.0;
         }
-        Self { rows: n, cols: n, data }
+        Self {
+            rows: n,
+            cols: n,
+            data,
+        }
     }
 
     pub fn zero(r: usize, c: usize) -> Self {
-        Self { rows: r, cols: c, data: vec![vec![0.0; c]; r] }
+        Self {
+            rows: r,
+            cols: c,
+            data: vec![vec![0.0; c]; r],
+        }
     }
 
     pub fn from_vec(data: Vec<Vec<f64>>) -> Self {
@@ -46,14 +54,19 @@ impl DenseMatrix {
     pub fn add(&self, other: &DenseMatrix) -> DenseMatrix {
         assert_eq!(self.rows, other.rows);
         assert_eq!(self.cols, other.cols);
-        let data = self.data.iter().zip(&other.data)
+        let data = self
+            .data
+            .iter()
+            .zip(&other.data)
             .map(|(r1, r2)| r1.iter().zip(r2).map(|(a, b)| a + b).collect())
             .collect();
         DenseMatrix::from_vec(data)
     }
 
     pub fn scale(&self, s: f64) -> DenseMatrix {
-        let data = self.data.iter()
+        let data = self
+            .data
+            .iter()
             .map(|r| r.iter().map(|&v| v * s).collect())
             .collect();
         DenseMatrix::from_vec(data)
@@ -67,8 +80,12 @@ impl DenseMatrix {
     pub fn determinant(&self) -> f64 {
         assert!(self.rows == self.cols && self.rows <= 6);
         let n = self.rows;
-        if n == 0 { return 1.0; }
-        if n == 1 { return self.data[0][0]; }
+        if n == 0 {
+            return 1.0;
+        }
+        if n == 1 {
+            return self.data[0][0];
+        }
         if n == 2 {
             return self.data[0][0] * self.data[1][1] - self.data[0][1] * self.data[1][0];
         }
@@ -82,21 +99,26 @@ impl DenseMatrix {
     }
 
     fn minor(&self, row: usize, col: usize) -> DenseMatrix {
-        let data: Vec<Vec<f64>> = self.data.iter().enumerate()
+        let data: Vec<Vec<f64>> = self
+            .data
+            .iter()
+            .enumerate()
             .filter(|(i, _)| *i != row)
             .map(|(_, r)| {
-                r.iter().enumerate()
+                r.iter()
+                    .enumerate()
                     .filter(|(j, _)| *j != col)
                     .map(|(_, &v)| v)
                     .collect()
-            }).collect();
+            })
+            .collect();
         DenseMatrix::from_vec(data)
     }
 
     pub fn transpose(&self) -> DenseMatrix {
-        let data = (0..self.cols).map(|j| {
-            (0..self.rows).map(|i| self.data[i][j]).collect()
-        }).collect();
+        let data = (0..self.cols)
+            .map(|j| (0..self.rows).map(|i| self.data[i][j]).collect())
+            .collect();
         DenseMatrix::from_vec(data)
     }
 
@@ -127,7 +149,12 @@ pub struct LieAlgebra {
 impl LieAlgebra {
     pub fn new(name: &str, basis: Vec<String>, structure_constants: Vec<Vec<Vec<f64>>>) -> Self {
         let dim = basis.len();
-        Self { name: name.to_string(), dimension: dim, basis, structure_constants }
+        Self {
+            name: name.to_string(),
+            dimension: dim,
+            basis,
+            structure_constants,
+        }
     }
 
     /// Compute [Σaᵢeᵢ, Σbⱼeⱼ] via structure constants.
@@ -137,7 +164,9 @@ impl LieAlgebra {
         let mut result = vec![0.0; self.dimension];
         for i in 0..self.dimension {
             for j in 0..self.dimension {
-                if a[i] == 0.0 || b[j] == 0.0 { continue; }
+                if a[i] == 0.0 || b[j] == 0.0 {
+                    continue;
+                }
                 for k in 0..self.dimension {
                     result[k] += a[i] * b[j] * self.structure_constants[i][j][k];
                 }
@@ -151,7 +180,9 @@ impl LieAlgebra {
         for i in 0..self.dimension {
             for j in 0..self.dimension {
                 for k in 0..self.dimension {
-                    if (self.structure_constants[i][j][k] + self.structure_constants[j][i][k]).abs() > eps {
+                    if (self.structure_constants[i][j][k] + self.structure_constants[j][i][k]).abs()
+                        > eps
+                    {
                         return false;
                     }
                 }
@@ -170,9 +201,12 @@ impl LieAlgebra {
                     for m in 0..n {
                         let mut sum = 0.0;
                         for l in 0..n {
-                            sum += self.structure_constants[i][l][m] * self.structure_constants[j][k][l];
-                            sum += self.structure_constants[j][l][m] * self.structure_constants[k][i][l];
-                            sum += self.structure_constants[k][l][m] * self.structure_constants[i][j][l];
+                            sum += self.structure_constants[i][l][m]
+                                * self.structure_constants[j][k][l];
+                            sum += self.structure_constants[j][l][m]
+                                * self.structure_constants[k][i][l];
+                            sum += self.structure_constants[k][l][m]
+                                * self.structure_constants[i][j][l];
                         }
                         if sum.abs() > eps {
                             return false;
@@ -260,7 +294,8 @@ impl LieAlgebra {
                 let mut combined = current.clone();
                 combined.extend(next.clone());
                 if row_span(&combined, n, eps).len() == current.len() {
-                    return current.is_empty() || current.iter().all(|v| v.iter().all(|&x| x.abs() < eps));
+                    return current.is_empty()
+                        || current.iter().all(|v| v.iter().all(|&x| x.abs() < eps));
                 }
             }
             current = next;
@@ -292,7 +327,8 @@ impl LieAlgebra {
                 let mut combined = current.clone();
                 combined.extend(next.clone());
                 if row_span(&combined, n, eps).len() == current.len() {
-                    return current.is_empty() || current.iter().all(|v| v.iter().all(|&x| x.abs() < eps));
+                    return current.is_empty()
+                        || current.iter().all(|v| v.iter().all(|&x| x.abs() < eps));
                 }
             }
             current = next;
@@ -319,7 +355,9 @@ impl LieAlgebra {
     pub fn is_semisimple(&self) -> bool {
         let kf = self.killing_form();
         let n = kf.rows;
-        if n == 0 { return true; }
+        if n == 0 {
+            return true;
+        }
         if n <= 6 {
             return kf.determinant().abs() > 1e-8;
         }
@@ -398,8 +436,12 @@ pub fn so3() -> LieAlgebra {
 pub fn heisenberg(n: usize) -> LieAlgebra {
     let dim = 2 * n + 1;
     let mut basis_names = Vec::new();
-    for i in 0..n { basis_names.push(format!("x{}", i)); }
-    for i in 0..n { basis_names.push(format!("y{}", i)); }
+    for i in 0..n {
+        basis_names.push(format!("x{}", i));
+    }
+    for i in 0..n {
+        basis_names.push(format!("y{}", i));
+    }
     basis_names.push("z".into());
 
     let mut c = vec![vec![vec![0.0; dim]; dim]; dim];
@@ -483,7 +525,11 @@ pub fn cross_product_lie() -> LieAlgebra {
     c[1][2][0] = 1.0;
     c[2][0][1] = 1.0;
     antisymmetrize(&mut c);
-    LieAlgebra::new("cross_product(R³)", vec!["e1".into(), "e2".into(), "e3".into()], c)
+    LieAlgebra::new(
+        "cross_product(R³)",
+        vec!["e1".into(), "e2".into(), "e3".into()],
+        c,
+    )
 }
 
 // ── LieRepresentation ──
@@ -502,7 +548,11 @@ impl LieRepresentation {
             assert_eq!(m.rows, dimension);
             assert_eq!(m.cols, dimension);
         }
-        Self { algebra, dimension, rho }
+        Self {
+            algebra,
+            dimension,
+            rho,
+        }
     }
 
     /// ρ([X,Y]) = ρ(X)ρ(Y) - ρ(Y)ρ(X)
@@ -541,7 +591,9 @@ impl LieRepresentation {
     }
 
     pub fn is_irreducible(&self) -> bool {
-        if self.dimension > 6 { return true; }
+        if self.dimension > 6 {
+            return true;
+        }
         let n = self.dimension;
         let eps = 1e-8;
         for seed in 0..n {
@@ -569,7 +621,9 @@ impl LieRepresentation {
                             }
                         }
                     }
-                    if changed { break; }
+                    if changed {
+                        break;
+                    }
                 }
             }
             let span = row_span(&generators, n, eps);
@@ -584,33 +638,43 @@ impl LieRepresentation {
     pub fn direct_sum(&self, other: &LieRepresentation) -> LieRepresentation {
         assert_eq!(self.algebra.dimension, other.algebra.dimension);
         let new_dim = self.dimension + other.dimension;
-        let rho: Vec<DenseMatrix> = self.rho.iter().zip(&other.rho).map(|(a, b)| {
-            let mut m = DenseMatrix::zero(new_dim, new_dim);
-            for i in 0..self.dimension {
-                for j in 0..self.dimension {
-                    m.data[i][j] = a.data[i][j];
+        let rho: Vec<DenseMatrix> = self
+            .rho
+            .iter()
+            .zip(&other.rho)
+            .map(|(a, b)| {
+                let mut m = DenseMatrix::zero(new_dim, new_dim);
+                for i in 0..self.dimension {
+                    for j in 0..self.dimension {
+                        m.data[i][j] = a.data[i][j];
+                    }
                 }
-            }
-            for i in 0..other.dimension {
-                for j in 0..other.dimension {
-                    m.data[self.dimension + i][self.dimension + j] = b.data[i][j];
+                for i in 0..other.dimension {
+                    for j in 0..other.dimension {
+                        m.data[self.dimension + i][self.dimension + j] = b.data[i][j];
+                    }
                 }
-            }
-            m
-        }).collect();
+                m
+            })
+            .collect();
         LieRepresentation::new(self.algebra.clone(), new_dim, rho)
     }
 
     pub fn tensor_product(&self, other: &LieRepresentation) -> LieRepresentation {
         assert_eq!(self.algebra.dimension, other.algebra.dimension);
         let new_dim = self.dimension * other.dimension;
-        let rho: Vec<DenseMatrix> = self.rho.iter().zip(&other.rho).map(|(a, b)| {
-            let i1 = DenseMatrix::identity(self.dimension);
-            let i2 = DenseMatrix::identity(other.dimension);
-            let term1 = kronecker(a, &i2);
-            let term2 = kronecker(&i1, b);
-            term1.add(&term2)
-        }).collect();
+        let rho: Vec<DenseMatrix> = self
+            .rho
+            .iter()
+            .zip(&other.rho)
+            .map(|(a, b)| {
+                let i1 = DenseMatrix::identity(self.dimension);
+                let i2 = DenseMatrix::identity(other.dimension);
+                let term1 = kronecker(a, &i2);
+                let term2 = kronecker(&i1, b);
+                term1.add(&term2)
+            })
+            .collect();
         LieRepresentation::new(self.algebra.clone(), new_dim, rho)
     }
 }
@@ -659,10 +723,7 @@ impl ExponentialMap {
 
         let mut z = vec![0.0; n];
         for i in 0..n {
-            z[i] = x[i] + y[i]
-                + 0.5 * xy[i]
-                + x_xy[i] / 12.0
-                - y_xy[i] / 12.0;
+            z[i] = x[i] + y[i] + 0.5 * xy[i] + x_xy[i] / 12.0 - y_xy[i] / 12.0;
         }
         z
     }
@@ -708,7 +769,8 @@ impl RootSystem {
     pub fn positive_roots(&self) -> Vec<Vec<f64>> {
         // Positive roots: those where the first nonzero component is positive
         let eps = 1e-10;
-        self.roots.iter()
+        self.roots
+            .iter()
             .filter(|r| {
                 for &v in r.iter() {
                     if v.abs() > eps {
@@ -725,7 +787,9 @@ impl RootSystem {
         let dd = self.dynkin_diagram();
         match dd.classify() {
             DynkinType::A(n) => (1..=n + 1).product(),
-            DynkinType::B(n) | DynkinType::C(n) => (1..=n).product::<usize>() * 2usize.pow(n as u32),
+            DynkinType::B(n) | DynkinType::C(n) => {
+                (1..=n).product::<usize>() * 2usize.pow(n as u32)
+            }
             DynkinType::D(n) => (1..=n).product::<usize>() * 2usize.pow((n - 1) as u32),
             DynkinType::E(6) => 51840,
             DynkinType::E(7) => 2903040,
@@ -770,13 +834,17 @@ impl DynkinDiagram {
         if n >= 2 {
             let m2_count = self.edges.iter().filter(|(_, _, m)| *m == 2).count();
             let m1_count = self.edges.iter().filter(|(_, _, m)| *m == 1).count();
-            if m2_count == 1 && m1_count == n - 2 && edge_count == n - 1 && is_chain(n, &self.edges) {
+            if m2_count == 1 && m1_count == n - 2 && edge_count == n - 1 && is_chain(n, &self.edges)
+            {
                 return DynkinType::B(n);
             }
         }
 
         // Simple chain (all multiplicity 1) → Aₙ
-        if self.edges.iter().all(|(_, _, m)| *m == 1) && edge_count == n - 1 && is_chain(n, &self.edges) {
+        if self.edges.iter().all(|(_, _, m)| *m == 1)
+            && edge_count == n - 1
+            && is_chain(n, &self.edges)
+        {
             return DynkinType::A(n);
         }
 
@@ -799,7 +867,9 @@ impl DynkinDiagram {
 }
 
 fn is_chain(n: usize, edges: &[(usize, usize, u32)]) -> bool {
-    if edges.len() != n - 1 { return false; }
+    if edges.len() != n - 1 {
+        return false;
+    }
     let mut deg = vec![0usize; n];
     for (i, j, _) in edges {
         deg[*i] += 1;
@@ -829,7 +899,10 @@ pub fn sl2_root_system() -> RootSystem {
     // Positive root: α, negative root: -α
     let simple = vec![vec![1.0, -1.0]];
     let roots = vec![vec![1.0, -1.0], vec![-1.0, 1.0]];
-    RootSystem { roots, simple_roots: simple }
+    RootSystem {
+        roots,
+        simple_roots: simple,
+    }
 }
 
 pub fn sl_n_root_system(n: usize) -> RootSystem {
@@ -851,7 +924,10 @@ pub fn sl_n_root_system(n: usize) -> RootSystem {
             }
         }
     }
-    RootSystem { roots, simple_roots: simple }
+    RootSystem {
+        roots,
+        simple_roots: simple,
+    }
 }
 
 pub fn sl2_fundamental_representation() -> LieRepresentation {
@@ -875,7 +951,9 @@ fn dot_product(a: &[f64], b: &[f64]) -> f64 {
 }
 
 fn row_span(vectors: &[Vec<f64>], n: usize, eps: f64) -> Vec<Vec<f64>> {
-    if vectors.is_empty() { return vec![]; }
+    if vectors.is_empty() {
+        return vec![];
+    }
     let mut mat: Vec<Vec<f64>> = vectors.to_vec();
     let mut row = 0;
     for col in 0..n {
@@ -903,7 +981,9 @@ fn row_span(vectors: &[Vec<f64>], n: usize, eps: f64) -> Vec<Vec<f64>> {
             row += 1;
         }
     }
-    mat.into_iter().filter(|r| r.iter().any(|&v| v.abs() > eps)).collect()
+    mat.into_iter()
+        .filter(|r| r.iter().any(|&v| v.abs() > eps))
+        .collect()
 }
 
 /// Find null space of a system of equations (rows are equations, n is the number of variables)
@@ -918,7 +998,9 @@ fn row_null_space(equations: &[Vec<f64>], n: usize, eps: f64) -> Vec<Vec<f64>> {
     let mut pivot_cols: Vec<usize> = Vec::new();
     let mut row = 0;
     for col in 0..n {
-        if row >= num_eq { break; }
+        if row >= num_eq {
+            break;
+        }
         let mut found = None;
         for r in row..num_eq {
             if mat[r][col].abs() > eps {
