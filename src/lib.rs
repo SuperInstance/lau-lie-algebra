@@ -158,7 +158,7 @@ impl DenseMatrix {
 
     pub fn transpose(&self) -> DenseMatrix {
         let data = (0..self.cols)
-            .map(|j| (0..self.rows).map(|i| self.data[i][j]).collect())
+            .map(|j| (0..self.rows).map(|i| self.get(i, j)).collect())
             .collect();
         DenseMatrix::from_vec(data)
     }
@@ -914,6 +914,10 @@ impl RootSystem {
         let whole = |v: f64| v <= 1e-9 && (v - v.round()).abs() < 1e-9;
         let mut edges = Vec::new();
         for i in 0..n {
+            // A zero or non-finite root has no length, so no diagram.
+            if (cm.data[i][i] - 2.0).abs() > 1e-9 || cm.data[i][i].is_nan() {
+                edges.push((i, i, u32::MAX));
+            }
             for j in (i + 1)..n {
                 let (a, b) = (cm.data[i][j], cm.data[j][i]);
                 let product = (a * b).round();

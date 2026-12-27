@@ -167,3 +167,23 @@ fn oversized_and_misshapen_input_does_not_panic() {
     assert!(a.determinant().is_nan() && a.get(5, 5).is_nan());
     assert!(serde_json::from_str::<DenseMatrix>(r#"{"rows":2,"cols":2,"data":[[1.0]]}"#).is_err());
 }
+
+#[test]
+fn a_nan_or_zero_simple_root_has_no_type() {
+    for root in [vec![f64::NAN, 1.0], vec![0.0, 0.0]] {
+        let rs = lau_lie_algebra::RootSystem {
+            roots: vec![],
+            simple_roots: vec![root],
+        };
+        assert_eq!(rs.dynkin_type(), lau_lie_algebra::DynkinType::Unknown);
+        assert_eq!(rs.weyl_group_size(), 0);
+    }
+}
+
+#[test]
+fn transposing_a_ragged_matrix_does_not_panic() {
+    let m = lau_lie_algebra::DenseMatrix::from_vec(vec![vec![1.0, 2.0], vec![3.0]]);
+    let t = m.transpose();
+    assert_eq!(t.data[0], vec![1.0, 3.0]);
+    assert!(t.data[1][1].is_nan());
+}
