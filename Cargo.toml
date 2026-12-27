@@ -1,13 +1,15 @@
 [package]
 name = "lau-lie-algebra"
-version = "0.1.0"
+version = "0.1.1"
+readme = "README.md"
+documentation = "https://docs.rs/lau-lie-algebra"
 edition = "2021"
+description = "Lie algebra theory: structure constants, representations, exponential map, root systems, and Dynkin diagrams"
+license = "MIT"
+repository = "https://github.com/SuperInstance/lau-lie-algebra"
 
 [lib]
 path = "src/lib.rs"
-description = "Lie algebra theory — structure constants, representations, exponential map, root systems, and Dynkin diagrams"
-license = "MIT"
-repository = "https://github.com/SuperInstance/lau-lie-algebra"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
