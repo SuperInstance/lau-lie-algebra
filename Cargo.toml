@@ -1,11 +1,12 @@
 [package]
 name = "lau-lie-algebra"
-version = "0.1.1"
+version = "0.2.0"
+edition = "2021"
+description = "Lie algebra theory — structure constants, representations, exponential map, root systems, and Dynkin diagrams"
+license = "MIT"
+exclude = ["AGENT.md", "CLAUDE.md", "memory/", "target/"]
 readme = "README.md"
 documentation = "https://docs.rs/lau-lie-algebra"
-edition = "2021"
-description = "Lie algebra theory: structure constants, representations, exponential map, root systems, and Dynkin diagrams"
-license = "MIT"
 repository = "https://github.com/SuperInstance/lau-lie-algebra"
 
 [lib]

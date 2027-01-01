@@ -9,7 +9,7 @@ throughout, with explicit tolerances.
 
 ```toml
 [dependencies]
-lau-lie-algebra = "0.1.1"
+lau-lie-algebra = "0.2"
 ```
 
 ## Why it exists
@@ -41,20 +41,24 @@ if the series stabilises non-trivially or depth runs out — so
 `is_solvable(0)` is false even for an abelian algebra unless the
 derived algebra is already empty at entry. Killing form
 `B(x,y) = tr(ad x · ad y)`; `is_semisimple` is Cartan's criterion
-(B non-degenerate), via determinant for n ≤ 6 (threshold 1e-8 — a
-scaling-sensitive test: multiply all constants by 1e-4 and sl(2) can
-fail it) and row rank above. The zero algebra reports semisimple
-(vacuous convention). `ExponentialMap::exp_of` is `exp(ad x)`, the
+implemented as a rank test (row span of `B` at tolerance 1e-10,
+scale-invariant), gated on the constants actually being a Lie bracket:
+`verify_antisymmetry` and `verify_jacobi` must both pass first, so a
+non-Lie input reports not-semisimple rather than a vacuous yes. The
+zero algebra reports semisimple (vacuous convention). `ExponentialMap::exp_of` is `exp(ad x)`, the
 adjoint-representation exponential as a truncated series with caller
 term count — not the matrix exponential in a defining representation,
 and truncation error is the caller's to bound.
 `baker_campbell_hausdorff` is BCH through degree 3:
 `x + y + ½\[x,y\] + ⅟₁₂[x,\[x,y\]] − ⅟₁₂[y,\[x,y\]]`.
-`DenseMatrix::determinant` is cofactor expansion, asserted square and
-≤ 6×6 (panics otherwise). Root systems: `sl2_root_system`,
-`sl_n_root_system(n)` (roots e_i − e_j in ℝ^n; `n = 0` now returns
-empty instead of underflowing), Dynkin diagram data for classical
-types.
+`DenseMatrix::determinant` is LU with partial pivoting; non-square,
+ragged or non-finite matrices answer NaN instead of panicking. Root
+systems: `sl2_root_system`, `sl_n_root_system(n)` (roots e_i − e_j in
+ℝ^n; `n = 0` or over-cap `n` gives the empty system instead of
+underflowing), Dynkin diagram data for classical types; the Dynkin
+classification is order-independent (shuffled nodes, B/C distinguished
+by long-vs-short root, E6–E8 recognised), and a zero or NaN simple
+root yields no type.
 
 ## Worked example
 
@@ -86,15 +90,17 @@ assert!(!h.is_semisimple());
 `killing_form`, `is_semisimple`, `adjoint_matrix`; constructors above;
 `LieRepresentation`, `ExponentialMap::{exp_of,
 baker_campbell_hausdorff}`; `RootSystem`, `DynkinDiagram`,
-`DynkinType`; `DenseMatrix` arithmetic. Panics: bracket length
-mismatch (assert), determinant shape/size (assert). Everything else
-returns values/`bool` with the tolerances stated.
+`DynkinType`; `DenseMatrix` arithmetic. No input is panicked on:
+bracket length mismatch and ill-shaped structure constants answer NaN,
+determinant of a non-square or ill-formed matrix answers NaN,
+transposing a ragged matrix returns the unknown matrix, and
+`weyl_group_order` returns an `Option` instead of overflowing.
+Everything else returns values/`bool` with the tolerances stated.
 
 ## Honest limitations
 
 - Floating point with fixed tolerances; near-degenerate inputs can
-  flip boolean answers, and `is_semisimple` is scale-sensitive at
-  n ≤ 6.
+  flip boolean answers.
 - Series tests are depth-bounded; false can mean "not within depth".
 - `exp_of` is adjoint-only and caller-truncated.
 - No classification, no Weyl group action, no representation theory
@@ -120,8 +126,6 @@ elements, `DenseMatrix` forms.
 
 ## Help improve / expand
 
-- Scale-invariant semisimplicity via rank at all n; invariant: sl(2)
-  with constants scaled by 1e-4 still reports semisimple.
 - `exp_of` with a stated truncation bound returned alongside.
 - Structure constants passing `verify_jacobi` whose Killing form
   contradicts `is_semisimple` falsifies Cartan implementation —
