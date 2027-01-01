@@ -1,8 +1,6 @@
+#![doc = include_str!("../README.md")]
 #![allow(clippy::needless_range_loop, clippy::ptr_arg, clippy::unnecessary_cast)]
 
-#[cfg(doctest)]
-#[doc = include_str!("../README.md")]
-struct ReadmeDoctests;
 use serde::{Deserialize, Serialize};
 
 /// Dense matrix for linear algebra support.
@@ -189,8 +187,8 @@ impl DenseMatrix {
 }
 
 /// A Lie algebra with structure constants.
-/// C[i][j][k] is defined so that [e_i, e_j] = Σ_k C[i][j][k] e_k.
-/// Structure constants must satisfy antisymmetry C[i][j][k] = -C[j][i][k].
+/// C\[i\]\[j\]\[k\] is defined so that \[e_i, e_j\] = Σ_k C\[i\]\[j\]\[k\] e_k.
+/// Structure constants must satisfy antisymmetry C\[i\]\[j\]\[k\] = -C\[j\]\[i\]\[k\].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LieAlgebra {
     pub name: String,
@@ -231,7 +229,7 @@ impl LieAlgebra {
         }
     }
 
-    /// Compute [Σaᵢeᵢ, Σbⱼeⱼ] via structure constants.
+    /// Compute \[Σaᵢeᵢ, Σbⱼeⱼ\] via structure constants.
     pub fn bracket(&self, a: &[f64], b: &[f64]) -> Vec<f64> {
         if !self.well_formed() || a.len() != self.dimension || b.len() != self.dimension {
             return vec![f64::NAN; self.dimension.min(MAX_DIMENSION)];
@@ -316,7 +314,7 @@ impl LieAlgebra {
         true
     }
 
-    /// Center: {x : [x,y]=0 for all y}
+    /// Center: {x : \[x,y\]=0 for all y}
     pub fn center(&self) -> Vec<Vec<f64>> {
         if !self.well_formed() {
             return self.unknown_subspace();
@@ -342,7 +340,7 @@ impl LieAlgebra {
         row_null_space(&equations, n, eps)
     }
 
-    /// Derived algebra: span of {[x,y]}
+    /// Derived algebra: span of {\[x,y\]}
     pub fn derived_algebra(&self) -> Vec<Vec<f64>> {
         if !self.well_formed() {
             return self.unknown_subspace();
@@ -461,7 +459,7 @@ impl LieAlgebra {
     }
 
     /// ad(x) as matrix: (ad(x))ᵢⱼ = Σₖ xₖ Cₖⱼᵢ
-    /// This means: ad(x) * e_j = Σᵢ (Σₖ xₖ Cₖⱼᵢ) eᵢ = [x, eⱼ]
+    /// This means: ad(x) * e_j = Σᵢ (Σₖ xₖ Cₖⱼᵢ) eᵢ = \[x, eⱼ\]
     pub fn adjoint_matrix(&self, x: &[f64]) -> DenseMatrix {
         if !self.well_formed() {
             return DenseMatrix::unknown(0, 0);
@@ -507,7 +505,7 @@ fn antisymmetrize(c: &mut Vec<Vec<Vec<f64>>>) {
 
 // ── Classical Lie Algebras ──
 
-/// sl(2,ℝ): basis {e,h,f}, [h,e]=2e, [h,f]=-2f, [e,f]=h
+/// sl(2,ℝ): basis {e,h,f}, \[h,e\]=2e, \[h,f\]=-2f, \[e,f\]=h
 pub fn sl2() -> LieAlgebra {
     let n = 3;
     let mut c = vec![vec![vec![0.0; n]; n]; n];
@@ -522,7 +520,7 @@ pub fn sl2() -> LieAlgebra {
     LieAlgebra::new("sl(2)", vec!["e".into(), "h".into(), "f".into()], c)
 }
 
-/// so(3): [L₁,L₂]=L₃, [L₂,L₃]=L₁, [L₃,L₁]=L₂
+/// so(3): \[L₁,L₂\]=L₃, \[L₂,L₃\]=L₁, \[L₃,L₁\]=L₂
 pub fn so3() -> LieAlgebra {
     let n = 3;
     let mut c = vec![vec![vec![0.0; n]; n]; n];
@@ -701,7 +699,7 @@ impl LieRepresentation {
         }
     }
 
-    /// ρ([X,Y]) = ρ(X)ρ(Y) - ρ(Y)ρ(X)
+    /// ρ(\[X,Y\]) = ρ(X)ρ(Y) - ρ(Y)ρ(X)
     pub fn verify_homomorphism(&self) -> bool {
         if !self.well_formed() {
             return false;
@@ -1091,6 +1089,12 @@ pub fn sl2_root_system() -> RootSystem {
 }
 
 pub fn sl_n_root_system(n: usize) -> RootSystem {
+    if n == 0 {
+        return RootSystem {
+            roots: vec![],
+            simple_roots: vec![],
+        };
+    }
     let mut simple = Vec::new();
     // at most 200: there are n² roots of n coordinates
     let n = if n > 200 { 0 } else { n };

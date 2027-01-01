@@ -5,6 +5,8 @@ edition = "2021"
 description = "Lie algebra theory — structure constants, representations, exponential map, root systems, and Dynkin diagrams"
 license = "MIT"
 exclude = ["AGENT.md", "CLAUDE.md", "memory/", "target/"]
+readme = "README.md"
+documentation = "https://docs.rs/lau-lie-algebra"
 repository = "https://github.com/SuperInstance/lau-lie-algebra"
 
 [lib]
